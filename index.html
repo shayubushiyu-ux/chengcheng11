@@ -1,0 +1,2405 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>植物大戰殭屍：花園保衛戰 | Plants vs. Zombies</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;800;900&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #14532d;
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      touch-action: none;
+    }
+
+    #gameCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* 木質花園牌匾風格面板 */
+    .wood-panel {
+      background: linear-gradient(180deg, #78350f 0%, #451a03 100%);
+      border: 2px solid #b45309;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(254, 243, 199, 0.25);
+    }
+
+    /* 種子卡槽樣式 */
+    .seed-card {
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+    }
+    .seed-card:hover:not(.disabled) {
+      transform: translateY(-2px);
+    }
+    .seed-card.selected {
+      border-color: #facc15 !important;
+      box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.65), 0 8px 16px rgba(0, 0, 0, 0.45);
+      transform: translateY(-3px) scale(1.03);
+    }
+    .seed-card.disabled {
+      filter: grayscale(0.45) brightness(0.72);
+      cursor: not-allowed;
+    }
+
+    /* 遊戲按鈕動態 */
+    .garden-btn {
+      transition: all 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+    .garden-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      filter: brightness(1.08);
+    }
+    .garden-btn:active:not(:disabled) {
+      transform: translateY(1px) scale(0.97);
+    }
+
+    @keyframes sunPop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.24); }
+      100% { transform: scale(1); }
+    }
+    .sun-pop {
+      animation: sunPop 0.28s ease-out;
+    }
+  </style>
+</head>
+<body class="text-amber-50">
+
+  <!-- 主遊戲畫布 -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- 過關全螢幕彩帶慶祝畫布 -->
+  <canvas id="confettiCanvas" class="fixed inset-0 z-50 pointer-events-none"></canvas>
+
+  <!-- 頂部花園 HUD：陽光計數、植物種子卡、鏟子與系統按鈕 -->
+  <header class="fixed top-0 left-0 right-0 z-20 p-2 sm:p-3 pointer-events-none flex flex-wrap items-start justify-between gap-2">
+    <!-- 左側：陽光槽 + 植物種子卡片列 + 鏟子 -->
+    <div class="wood-panel rounded-2xl p-1.5 sm:p-2 pointer-events-auto flex items-center gap-1.5 sm:gap-2 max-w-full overflow-x-auto">
+      <!-- 陽光計數器 -->
+      <div id="sunCounterBox" class="bg-amber-950/90 border border-amber-500/50 rounded-xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex flex-col items-center justify-center min-w-[64px] sm:min-w-[78px]">
+        <div class="text-xl sm:text-2xl leading-none drop-shadow">☀️</div>
+        <div id="sunText" class="text-sm sm:text-lg font-black text-amber-300 mt-0.5 leading-none">100</div>
+      </div>
+
+      <!-- 植物種子卡容器 (由 JS 動態渲染並更新冷卻遮罩) -->
+      <div id="seedBar" class="flex items-center gap-1.5 sm:gap-2"></div>
+
+      <!-- 鏟子工具 -->
+      <button id="shovelBtn" type="button"
+        class="seed-card bg-stone-800/95 border-2 border-stone-500 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-col items-center justify-center min-w-[54px] sm:min-w-[64px]"
+        title="點擊或按 X 鍵選取鏟子，挖除植物可回收 50% 陽光">
+        <span class="text-lg sm:text-2xl leading-none">🪏</span>
+        <span class="text-[10px] sm:text-xs font-extrabold text-stone-200 mt-1 leading-none">鏟除</span>
+      </button>
+    </div>
+
+    <!-- 右側：關卡波次進度、倍速、音樂音效與暫停 -->
+    <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-auto">
+      <!-- 關卡與波次進度條 -->
+      <div class="wood-panel rounded-xl px-3 py-1.5 sm:px-3.5 sm:py-2 flex flex-col min-w-[135px] sm:min-w-[175px]">
+        <div class="flex items-center justify-between text-[11px] sm:text-xs font-extrabold text-amber-200 mb-1">
+          <span id="stageLabel">關卡 1 · 陽光前院</span>
+          <span id="waveCounterText">0 / 12</span>
+        </div>
+        <div class="relative w-full h-2.5 bg-amber-950 rounded-full overflow-hidden border border-amber-700">
+          <div id="waveProgressBar" class="h-full bg-gradient-to-r from-lime-500 via-emerald-400 to-amber-300 transition-all duration-300" style="width: 0%;"></div>
+          <!-- 旗幟標記 -->
+          <div class="absolute top-0 bottom-0 right-2 w-0.5 bg-rose-500"></div>
+        </div>
+      </div>
+
+      <!-- 遊戲速度切換 -->
+      <button id="speedBtn" type="button"
+        class="garden-btn wood-panel rounded-xl px-2.5 py-2 text-xs sm:text-sm font-black text-lime-300 hover:border-lime-400"
+        title="切換 1 倍 / 2 倍遊戲速度">
+        ⏩ 1x
+      </button>
+
+      <!-- 背景音樂開關 -->
+      <button id="bgmBtn" type="button"
+        class="garden-btn wood-panel rounded-xl px-2.5 py-2 text-xs sm:text-sm font-bold text-amber-200 hover:border-amber-400"
+        title="開關花園輕快背景音樂">
+        🎵 音樂
+      </button>
+
+      <!-- 音效開關 -->
+      <button id="sfxBtn" type="button"
+        class="garden-btn wood-panel rounded-xl px-2.5 py-2 text-xs sm:text-sm font-bold text-amber-200 hover:border-amber-400"
+        title="開關射擊、爆炸與收集陽光音效">
+        🔊 音效
+      </button>
+
+      <!-- 暫停 -->
+      <button id="pauseBtn" type="button"
+        class="garden-btn wood-panel rounded-xl px-2.5 py-2 text-xs sm:text-sm font-bold text-white hover:border-amber-400"
+        title="暫停 / 繼續遊戲">
+        ⏸️
+      </button>
+    </div>
+  </header>
+
+  <!-- 非阻斷式提示橫幅 -->
+  <div id="toastBox"
+    class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 wood-panel rounded-full px-5 py-2 text-xs sm:text-sm font-bold text-amber-200 shadow-2xl transition-all duration-300 opacity-0 pointer-events-none translate-y-2">
+    花園戰術提示
+  </div>
+
+  <!-- 開始與關卡選擇彈窗 -->
+  <div id="startModal" class="fixed inset-0 z-30 bg-emerald-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div class="wood-panel max-w-2xl w-full rounded-3xl p-6 sm:p-8 my-auto text-center">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-lime-500/20 border border-lime-400/50 text-lime-300 text-xs font-extrabold mb-3">
+        <span>🌻 LAWN DEFENSE ARCADE · 經典塔防策略</span>
+      </div>
+
+      <h1 class="text-3xl sm:text-5xl font-black tracking-tight text-white drop-shadow">
+        植物大戰殭屍：<span class="text-transparent bg-clip-text bg-gradient-to-r from-lime-300 via-amber-300 to-orange-400">花園保衛戰</span>
+      </h1>
+      <p class="text-amber-100/90 text-sm sm:text-base mt-2.5 leading-relaxed">
+        收集從天而降與向日葵生產的 <span class="text-amber-300 font-bold">☀️ 陽光</span>，在草坪上種植植物軍團，阻止殭屍大軍入侵你的小屋！
+      </p>
+
+      <!-- 五大植物圖鑑簡介 -->
+      <div class="grid grid-cols-5 gap-1.5 sm:gap-2.5 my-5 text-center">
+        <div class="bg-amber-950/80 border border-amber-700/70 rounded-2xl p-2 sm:p-3">
+          <div class="text-2xl sm:text-3xl">🌻</div>
+          <div class="text-[11px] sm:text-xs font-black text-amber-300 mt-1">向日葵</div>
+          <div class="text-[10px] text-amber-200/80">50☀️ 產陽光</div>
+        </div>
+        <div class="bg-amber-950/80 border border-amber-700/70 rounded-2xl p-2 sm:p-3">
+          <div class="text-2xl sm:text-3xl">🌱</div>
+          <div class="text-[11px] sm:text-xs font-black text-lime-300 mt-1">豌豆射手</div>
+          <div class="text-[10px] text-amber-200/80">100☀️ 射擊</div>
+        </div>
+        <div class="bg-amber-950/80 border border-amber-700/70 rounded-2xl p-2 sm:p-3">
+          <div class="text-2xl sm:text-3xl">🥔</div>
+          <div class="text-[11px] sm:text-xs font-black text-orange-300 mt-1">堅果牆</div>
+          <div class="text-[10px] text-amber-200/80">50☀️ 高防禦</div>
+        </div>
+        <div class="bg-amber-950/80 border border-amber-700/70 rounded-2xl p-2 sm:p-3">
+          <div class="text-2xl sm:text-3xl">❄️</div>
+          <div class="text-[11px] sm:text-xs font-black text-cyan-300 mt-1">寒冰射手</div>
+          <div class="text-[10px] text-amber-200/80">175☀️ 減速</div>
+        </div>
+        <div class="bg-amber-950/80 border border-amber-700/70 rounded-2xl p-2 sm:p-3">
+          <div class="text-2xl sm:text-3xl">🍒</div>
+          <div class="text-[11px] sm:text-xs font-black text-rose-300 mt-1">櫻桃炸彈</div>
+          <div class="text-[10px] text-amber-200/80">150☀️ 範圍炸</div>
+        </div>
+      </div>
+
+      <!-- 關卡選擇按鈕 -->
+      <div class="text-xs font-extrabold text-amber-300 uppercase tracking-wider mb-2.5">選擇出戰關卡</div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <button type="button" data-stage="1"
+          class="stage-start-btn garden-btn py-3.5 px-4 rounded-2xl bg-gradient-to-b from-lime-500 to-green-700 text-white font-black text-sm sm:text-base border border-lime-300/50 flex flex-col items-center">
+          <span>🏡 關卡 1：陽光前院</span>
+          <span class="text-[11px] font-bold text-lime-100 mt-0.5">輕鬆入門 · 2 波屍潮</span>
+        </button>
+
+        <button type="button" data-stage="2"
+          class="stage-start-btn garden-btn py-3.5 px-4 rounded-2xl bg-gradient-to-b from-amber-500 to-orange-700 text-white font-black text-sm sm:text-base border border-amber-300/50 flex flex-col items-center">
+          <span>🪣 關卡 2：鐵桶進攻</span>
+          <span class="text-[11px] font-bold text-amber-100 mt-0.5">中階挑戰 · 3 波屍潮</span>
+        </button>
+
+        <button type="button" data-stage="3"
+          class="stage-start-btn garden-btn py-3.5 px-4 rounded-2xl bg-gradient-to-b from-rose-500 to-red-800 text-white font-black text-sm sm:text-base border border-rose-300/50 flex flex-col items-center">
+          <span>🏈 關卡 3：狂熱屍潮</span>
+          <span class="text-[11px] font-bold text-rose-100 mt-0.5">全軍出擊 · 4 波屍潮</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 過關 / 失敗結算彈窗 -->
+  <div id="endModal" class="fixed inset-0 z-30 bg-slate-950/85 backdrop-blur-md hidden items-center justify-center p-4">
+    <div class="wood-panel max-w-md w-full rounded-3xl p-6 sm:p-8 text-center">
+      <div id="endEmoji" class="text-6xl mb-2">🏆</div>
+      <h2 id="endTitle" class="text-2xl sm:text-4xl font-black text-amber-300 tracking-tight">花園保衛成功！</h2>
+      <p id="endSubtitle" class="text-sm sm:text-base text-amber-100/90 mt-2 mb-6">
+        你成功擊退了所有入侵的殭屍，守護了美麗的草坪！
+      </p>
+
+      <div class="grid grid-cols-2 gap-3 mb-6">
+        <div class="bg-amber-950/85 border border-amber-700/70 rounded-2xl p-3">
+          <div class="text-xs text-amber-300/80 font-bold">擊退殭屍數</div>
+          <div id="endKills" class="text-2xl font-black text-lime-400 mt-1">0</div>
+        </div>
+        <div class="bg-amber-950/85 border border-amber-700/70 rounded-2xl p-3">
+          <div class="text-xs text-amber-300/80 font-bold">剩餘陽光</div>
+          <div id="endSun" class="text-2xl font-black text-amber-300 mt-1">0</div>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <button id="nextStageBtn" type="button"
+          class="garden-btn flex-1 py-3.5 px-5 rounded-2xl bg-gradient-to-r from-lime-500 to-emerald-600 text-white font-black text-base border border-lime-300/40">
+          ➡️ 挑戰下一關
+        </button>
+        <button id="retryStageBtn" type="button"
+          class="garden-btn flex-1 py-3.5 px-5 rounded-2xl bg-amber-800 hover:bg-amber-700 text-amber-100 font-bold text-base border border-amber-500/40">
+          🔄 再玩一次
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 確保舊版瀏覽器支援 roundRect
+    if (!CanvasRenderingContext2D.prototype.roundRect) {
+      CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+        const radius = typeof r === 'number' ? r : 8;
+        this.moveTo(x + radius, y);
+        this.arcTo(x + w, y, x + w, y + h, radius);
+        this.arcTo(x + w, y + h, x, y + h, radius);
+        this.arcTo(x, y + h, x, y, radius);
+        this.arcTo(x, y, x + w, y, radius);
+        this.closePath();
+        return this;
+      };
+    }
+
+    // =========================================================================
+    // 1. Web Audio API 花園音效與輕快背景音樂引擎
+    // =========================================================================
+    class GardenAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.sfxOn = true;
+        this.bgmOn = true;
+        this.bgmTimer = null;
+        this.bgmStep = 0;
+        this.noiseBuffer = null;
+        this.mandarinVoice = null;
+
+        if ('speechSynthesis' in window) {
+          try {
+            this.pickMandarinVoice();
+            window.speechSynthesis.onvoiceschanged = () => {
+              this.pickMandarinVoice();
+            };
+          } catch (e) {
+            // 忽略語音初始化例外
+          }
+        }
+      }
+
+      // 挑選標準國語 / 普通話發音人（排除廣東話 zh-HK / yue）
+      pickMandarinVoice() {
+        if (!('speechSynthesis' in window)) return null;
+        const voices = window.speechSynthesis.getVoices() || [];
+        if (voices.length === 0) return null;
+
+        const isCantonese = (v) => {
+          const lang = (v.lang || '').toLowerCase();
+          const name = (v.name || '').toLowerCase();
+          return (
+            lang.includes('hk') ||
+            lang.includes('mo') ||
+            lang.includes('yue') ||
+            name.includes('cantonese') ||
+            name.includes('hong kong') ||
+            name.includes('sin-ji') ||
+            name.includes('sinji') ||
+            name.includes('hiugaai') ||
+            name.includes('hiujin') ||
+            name.includes('wanlung') ||
+            name.includes('tracy') ||
+            name.includes('粵') ||
+            name.includes('粤') ||
+            name.includes('廣東') ||
+            name.includes('香港')
+          );
+        };
+
+        const mandarinVoices = voices.filter((v) => {
+          const lang = (v.lang || '').toLowerCase();
+          return (lang.startsWith('zh') || lang.startsWith('cmn')) && !isCantonese(v);
+        });
+
+        this.mandarinVoice =
+          mandarinVoices.find((v) => v.lang.toLowerCase().includes('zh-tw') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Meijia') || v.name.includes('Hsiao'))) ||
+          mandarinVoices.find((v) => v.lang.toLowerCase().includes('zh-tw')) ||
+          mandarinVoices.find((v) => v.lang.toLowerCase().includes('zh-cn') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Ting') || v.name.includes('Xiaoxiao'))) ||
+          mandarinVoices.find((v) => v.lang.toLowerCase().includes('zh-cn')) ||
+          mandarinVoices[0] ||
+          null;
+
+        return this.mandarinVoice;
+      }
+
+      // 國語語音播報：「城城，你太厲害了！」
+      speakVictoryPraise() {
+        if (!this.sfxOn) return;
+        try {
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance('城城，你太厲害了！');
+            const voice = this.mandarinVoice || this.pickMandarinVoice();
+            if (voice) {
+              utter.voice = voice;
+              utter.lang = voice.lang;
+            } else {
+              utter.lang = 'zh-CN';
+            }
+            utter.rate = 1.0;
+            utter.pitch = 1.15;
+            utter.volume = 1.0;
+            window.speechSynthesis.speak(utter);
+          }
+        } catch (err) {
+          console.warn('語音播報略過:', err);
+        }
+      }
+
+      unlock() {
+        try {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioCtx();
+            this.createNoiseBuffer();
+          }
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+          if (this.bgmOn && !this.bgmTimer) {
+            this.startGardenBGM();
+          }
+          if ('speechSynthesis' in window) {
+            this.pickMandarinVoice();
+          }
+        } catch (err) {
+          console.warn('音訊初始化略過:', err);
+        }
+      }
+
+      createNoiseBuffer() {
+        if (!this.ctx) return;
+        const len = this.ctx.sampleRate * 0.5;
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        this.noiseBuffer = buf;
+      }
+
+      // 收集陽光清脆鈴音
+      playSunCollect() {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        [784, 1046.5, 1318.5].forEach((freq, i) => {
+          const t = now + i * 0.045;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.22, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.24);
+        });
+      }
+
+      // 種植植物泥土聲
+      playPlant() {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.12);
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      }
+
+      // 豌豆發射波波聲
+      playShoot(isIce = false) {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = isIce ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(isIce ? 560 : 420, now);
+        osc.frequency.exponentialRampToValueAtTime(isIce ? 260 : 180, now + 0.075);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      }
+
+      // 命中殭屍音效 (區分肉身、塑膠路障、金屬鐵桶)
+      playHit(armorType = 'none') {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        if (armorType === 'bucket') {
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(980, now);
+          osc.frequency.exponentialRampToValueAtTime(620, now + 0.08);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        } else if (armorType === 'cone') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(360, now);
+          osc.frequency.exponentialRampToValueAtTime(210, now + 0.07);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        } else {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(230, now);
+          osc.frequency.exponentialRampToValueAtTime(95, now + 0.065);
+          gain.gain.setValueAtTime(0.2, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        }
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      }
+
+      // 櫻桃炸彈巨響
+      playExplosion() {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        const sub = this.ctx.createOscillator();
+        const sGain = this.ctx.createGain();
+        sub.type = 'sawtooth';
+        sub.frequency.setValueAtTime(140, now);
+        sub.frequency.exponentialRampToValueAtTime(28, now + 0.55);
+        sGain.gain.setValueAtTime(0.45, now);
+        sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+        sub.connect(sGain);
+        sGain.connect(this.ctx.destination);
+        sub.start(now);
+        sub.stop(now + 0.6);
+
+        if (this.noiseBuffer) {
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(1600, now);
+          filter.frequency.exponentialRampToValueAtTime(120, now + 0.5);
+
+          const nGain = this.ctx.createGain();
+          nGain.gain.setValueAtTime(0.42, now);
+          nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+
+          noise.connect(filter);
+          filter.connect(nGain);
+          nGain.connect(this.ctx.destination);
+          noise.start(now);
+          noise.stop(now + 0.55);
+        }
+      }
+
+      // 殭屍啃咬植物聲
+      playChomp() {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(150, now);
+        osc.frequency.linearRampToValueAtTime(90, now + 0.08);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      }
+
+      // 除草機啟動衝刺聲
+      playLawnmower() {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(85, now);
+        osc.frequency.linearRampToValueAtTime(210, now + 0.45);
+        osc.frequency.linearRampToValueAtTime(140, now + 1.0);
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.1);
+      }
+
+      // 一大波殭屍警報
+      playHugeWave() {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        [220, 261.6, 329.6, 440].forEach((freq, i) => {
+          const t = now + i * 0.11;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.16, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.48);
+        });
+      }
+
+      playVictory() {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+          const t = now + i * 0.12;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.25, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.48);
+        });
+      }
+
+      playGameOver() {
+        if (!this.sfxOn || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        [392, 349.23, 311.13, 261.63].forEach((freq, i) => {
+          const t = now + i * 0.22;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.2, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.48);
+        });
+      }
+
+      // 輕快花園撥弦背景音樂循環
+      startGardenBGM() {
+        if (this.bgmTimer) clearInterval(this.bgmTimer);
+        const melody = [
+          261.6, 329.6, 392.0, 329.6,
+          293.7, 349.2, 440.0, 349.2,
+          261.6, 329.6, 392.0, 523.3,
+          493.9, 392.0, 329.6, 293.7
+        ];
+        this.bgmTimer = setInterval(() => {
+          if (!this.bgmOn || !this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          const freq = melody[this.bgmStep % melody.length];
+          this.bgmStep++;
+
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.065, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        }, 360);
+      }
+    }
+
+    const audio = new GardenAudioEngine();
+
+    // =========================================================================
+    // 2. 植物與殭屍資料設定檔
+    // =========================================================================
+    const PLANT_DEFS = {
+      sunflower: {
+        key: 'sunflower',
+        name: '向日葵',
+        emoji: '🌻',
+        cost: 50,
+        cooldown: 5.0,
+        hp: 100,
+        accent: '#facc15'
+      },
+      peashooter: {
+        key: 'peashooter',
+        name: '豌豆射手',
+        emoji: '🌱',
+        cost: 100,
+        cooldown: 5.0,
+        hp: 100,
+        accent: '#4ade80'
+      },
+      wallnut: {
+        key: 'wallnut',
+        name: '堅果牆',
+        emoji: '🥔',
+        cost: 50,
+        cooldown: 11.0,
+        hp: 650,
+        accent: '#fb923c'
+      },
+      snowpea: {
+        key: 'snowpea',
+        name: '寒冰射手',
+        emoji: '❄️',
+        cost: 175,
+        cooldown: 6.5,
+        hp: 100,
+        accent: '#38bdf8'
+      },
+      cherrybomb: {
+        key: 'cherrybomb',
+        name: '櫻桃炸彈',
+        emoji: '🍒',
+        cost: 150,
+        cooldown: 16.0,
+        hp: 999,
+        accent: '#f43f5e'
+      }
+    };
+
+    const PLANT_ORDER = ['sunflower', 'peashooter', 'wallnut', 'snowpea', 'cherrybomb'];
+
+    const ZOMBIE_DEFS = {
+      basic: {
+        key: 'basic',
+        name: '普通殭屍',
+        bodyHp: 110,
+        armorHp: 0,
+        armorType: 'none',
+        speed: 19,
+        dps: 32
+      },
+      conehead: {
+        key: 'conehead',
+        name: '路障殭屍',
+        bodyHp: 110,
+        armorHp: 150,
+        armorType: 'cone',
+        speed: 19,
+        dps: 32
+      },
+      buckethead: {
+        key: 'buckethead',
+        name: '鐵桶殭屍',
+        bodyHp: 110,
+        armorHp: 340,
+        armorType: 'bucket',
+        speed: 18,
+        dps: 34
+      },
+      football: {
+        key: 'football',
+        name: '橄欖球殭屍',
+        bodyHp: 150,
+        armorHp: 380,
+        armorType: 'helmet',
+        speed: 33,
+        dps: 44
+      }
+    };
+
+    const STAGE_CONFIGS = {
+      1: {
+        name: '關卡 1 · 陽光前院',
+        startSun: 125,
+        totalZombies: 14,
+        spawnInterval: 6.2,
+        weights: { basic: 0.72, conehead: 0.28, buckethead: 0, football: 0 },
+        flagAt: [7, 14]
+      },
+      2: {
+        name: '關卡 2 · 鐵桶進攻',
+        startSun: 150,
+        totalZombies: 22,
+        spawnInterval: 5.0,
+        weights: { basic: 0.42, conehead: 0.34, buckethead: 0.24, football: 0 },
+        flagAt: [8, 15, 22]
+      },
+      3: {
+        name: '關卡 3 · 狂熱屍潮',
+        startSun: 175,
+        totalZombies: 30,
+        spawnInterval: 4.1,
+        weights: { basic: 0.30, conehead: 0.30, buckethead: 0.24, football: 0.16 },
+        flagAt: [8, 16, 23, 30]
+      }
+    };
+
+    // =========================================================================
+    // 3. 畫布網格佈局與全域遊戲狀態
+    // =========================================================================
+    const ROWS = 5;
+    const COLS = 9;
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const confettiCanvas = document.getElementById('confettiCanvas');
+    const confettiCtx = confettiCanvas.getContext('2d');
+
+    const ui = {
+      sunCounterBox: document.getElementById('sunCounterBox'),
+      sunText: document.getElementById('sunText'),
+      seedBar: document.getElementById('seedBar'),
+      shovelBtn: document.getElementById('shovelBtn'),
+      stageLabel: document.getElementById('stageLabel'),
+      waveCounterText: document.getElementById('waveCounterText'),
+      waveProgressBar: document.getElementById('waveProgressBar'),
+      speedBtn: document.getElementById('speedBtn'),
+      bgmBtn: document.getElementById('bgmBtn'),
+      sfxBtn: document.getElementById('sfxBtn'),
+      pauseBtn: document.getElementById('pauseBtn'),
+      toastBox: document.getElementById('toastBox'),
+      startModal: document.getElementById('startModal'),
+      endModal: document.getElementById('endModal'),
+      endEmoji: document.getElementById('endEmoji'),
+      endTitle: document.getElementById('endTitle'),
+      endSubtitle: document.getElementById('endSubtitle'),
+      endKills: document.getElementById('endKills'),
+      endSun: document.getElementById('endSun'),
+      nextStageBtn: document.getElementById('nextStageBtn'),
+      retryStageBtn: document.getElementById('retryStageBtn')
+    };
+
+    const layout = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      gridX: 120,
+      gridY: 110,
+      cellW: 80,
+      cellH: 90,
+      gridW: 720,
+      gridH: 450
+    };
+
+    const state = {
+      running: false,
+      paused: false,
+      ended: false,
+      gameSpeed: 1,
+      stage: 1,
+
+      sun: 125,
+      selectedSeed: null, // 'sunflower' | ... | null
+      shovelSelected: false,
+      cooldowns: {
+        sunflower: 0,
+        peashooter: 0,
+        wallnut: 0,
+        snowpea: 0,
+        cherrybomb: 0
+      },
+
+      // 波次與生成狀態
+      spawnedCount: 0,
+      killedCount: 0,
+      nextSpawnTimer: 4.5,
+      skySunTimer: 5.0,
+      bannerText: '',
+      bannerTimer: 0,
+      bannerColor: '#ef4444',
+
+      // 實體集合
+      grid: Array.from({ length: ROWS }, () => Array(COLS).fill(null)),
+      zombies: [],
+      peas: [],
+      suns: [],
+      lawnmowers: [],
+      particles: [],
+      floatingTexts: [],
+      confettiRibbons: [],
+      confettiSpawnTimer: 0,
+
+      // 游標/觸控預覽位置
+      pointerX: -100,
+      pointerY: -100,
+      hoverRow: -1,
+      hoverCol: -1,
+      screenShake: 0
+    };
+
+    function computeBoardLayout() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      layout.width = w;
+      layout.height = h;
+      canvas.width = w;
+      canvas.height = h;
+      confettiCanvas.width = w;
+      confettiCanvas.height = h;
+
+      const topMargin = w < 640 ? 96 : 88;
+      const bottomMargin = 20;
+      const leftPorch = Math.max(54, Math.min(115, w * 0.10));
+      const rightStreet = Math.max(46, Math.min(105, w * 0.08));
+
+      const availW = Math.max(260, w - leftPorch - rightStreet);
+      const availH = Math.max(220, h - topMargin - bottomMargin);
+
+      let cellW = availW / COLS;
+      let cellH = availH / ROWS;
+
+      // 維持舒適的草坪方格比例
+      if (cellW > cellH * 1.18) cellW = cellH * 1.18;
+      if (cellH > cellW * 1.25) cellH = cellW * 1.25;
+
+      layout.cellW = cellW;
+      layout.cellH = cellH;
+      layout.gridW = cellW * COLS;
+      layout.gridH = cellH * ROWS;
+      layout.gridX = leftPorch + (availW - layout.gridW) * 0.45;
+      layout.gridY = topMargin + (availH - layout.gridH) * 0.5;
+    }
+
+    window.addEventListener('resize', computeBoardLayout);
+    computeBoardLayout();
+
+    let toastTimer = null;
+    function showToast(msg) {
+      ui.toastBox.textContent = msg;
+      ui.toastBox.classList.remove('opacity-0', 'translate-y-2');
+      ui.toastBox.classList.add('opacity-100', 'translate-y-0');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        ui.toastBox.classList.remove('opacity-100', 'translate-y-0');
+        ui.toastBox.classList.add('opacity-0', 'translate-y-2');
+      }, 2400);
+    }
+
+    // =========================================================================
+    // 4. 種子卡列與 HUD 狀態更新
+    // =========================================================================
+    const seedCardEls = {};
+
+    function buildSeedBar() {
+      ui.seedBar.innerHTML = '';
+      for (const key of PLANT_ORDER) {
+        const def = PLANT_DEFS[key];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'seed-card bg-amber-100/95 border-2 border-amber-700 rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 flex flex-col items-center justify-center min-w-[54px] sm:min-w-[68px] text-amber-950';
+        btn.innerHTML = `
+          <span class="text-lg sm:text-2xl leading-none">${def.emoji}</span>
+          <span class="text-[10px] sm:text-xs font-black mt-0.5 leading-none">${def.name}</span>
+          <span class="text-[10px] sm:text-[11px] font-extrabold text-amber-800 bg-amber-300/80 px-1.5 rounded mt-0.5 leading-tight">${def.cost}☀️</span>
+          <div class="cd-overlay absolute inset-0 bg-slate-950/65 pointer-events-none transition-none" style="height: 0%;"></div>
+        `;
+        btn.addEventListener('click', () => {
+          audio.unlock();
+          selectSeedCard(key);
+        });
+        ui.seedBar.appendChild(btn);
+        seedCardEls[key] = {
+          btn,
+          overlay: btn.querySelector('.cd-overlay')
+        };
+      }
+    }
+
+    function selectSeedCard(key) {
+      if (!state.running || state.ended) return;
+      const def = PLANT_DEFS[key];
+      if (state.cooldowns[key] > 0) {
+        showToast(`⏳ ${def.name} 還在冷卻準備中！`);
+        return;
+      }
+      if (state.sun < def.cost) {
+        showToast(`☀️ 陽光不足！種植 ${def.name} 需要 ${def.cost} 陽光`);
+        return;
+      }
+
+      if (state.selectedSeed === key) {
+        state.selectedSeed = null;
+      } else {
+        state.selectedSeed = key;
+        state.shovelSelected = false;
+      }
+      updateHUD();
+    }
+
+    function toggleShovel() {
+      if (!state.running || state.ended) return;
+      state.shovelSelected = !state.shovelSelected;
+      if (state.shovelSelected) {
+        state.selectedSeed = null;
+        showToast('🪏 點擊草坪上的植物即可鏟除並回收 50% 陽光');
+      }
+      updateHUD();
+    }
+
+    function updateHUD() {
+      ui.sunText.textContent = `${state.sun}`;
+
+      for (const key of PLANT_ORDER) {
+        const def = PLANT_DEFS[key];
+        const el = seedCardEls[key];
+        if (!el) continue;
+
+        const cd = state.cooldowns[key];
+        const pct = cd > 0 ? Math.min(100, (cd / def.cooldown) * 100) : 0;
+        el.overlay.style.height = `${pct}%`;
+
+        const canAfford = state.sun >= def.cost && cd <= 0;
+        el.btn.classList.toggle('disabled', !canAfford);
+        el.btn.classList.toggle('selected', state.selectedSeed === key);
+      }
+
+      ui.shovelBtn.classList.toggle('selected', state.shovelSelected);
+
+      const cfg = STAGE_CONFIGS[state.stage];
+      ui.stageLabel.textContent = cfg.name;
+      ui.waveCounterText.textContent = `${state.killedCount} / ${cfg.totalZombies}`;
+      const prog = Math.min(100, (state.spawnedCount / cfg.totalZombies) * 100);
+      ui.waveProgressBar.style.width = `${prog}%`;
+    }
+
+    buildSeedBar();
+
+    // =========================================================================
+    // 5. 核心玩法：種植、陽光掉落、豌豆射擊、殭屍推進與除草機
+    // =========================================================================
+    function startStage(stageNum) {
+      state.stage = STAGE_CONFIGS[stageNum] ? stageNum : 1;
+      const cfg = STAGE_CONFIGS[state.stage];
+
+      state.sun = cfg.startSun;
+      state.selectedSeed = null;
+      state.shovelSelected = false;
+      for (const key of PLANT_ORDER) {
+        state.cooldowns[key] = 0;
+      }
+
+      state.spawnedCount = 0;
+      state.killedCount = 0;
+      state.nextSpawnTimer = 5.5;
+      state.skySunTimer = 3.5;
+      state.bannerText = '🌱 準備好你的花園防線！';
+      state.bannerTimer = 2.4;
+      state.bannerColor = '#4ade80';
+
+      state.grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+      state.zombies = [];
+      state.peas = [];
+      state.suns = [];
+      state.particles = [];
+      state.floatingTexts = [];
+      state.confettiRibbons = [];
+      state.confettiSpawnTimer = 0;
+      state.screenShake = 0;
+
+      // 初始化 5 條草道的除草機
+      state.lawnmowers = [];
+      for (let r = 0; r < ROWS; r++) {
+        state.lawnmowers.push({
+          row: r,
+          x: layout.gridX - layout.cellW * 0.48,
+          active: false,
+          used: false,
+          wheelPhase: 0
+        });
+      }
+
+      state.running = true;
+      state.paused = false;
+      state.ended = false;
+      ui.pauseBtn.textContent = '⏸️';
+      ui.startModal.classList.add('hidden');
+      ui.endModal.classList.add('hidden');
+      ui.endModal.classList.remove('flex');
+      updateHUD();
+    }
+
+    function cellCenter(row, col) {
+      return {
+        x: layout.gridX + (col + 0.5) * layout.cellW,
+        y: layout.gridY + (row + 0.5) * layout.cellH
+      };
+    }
+
+    function screenToCell(px, py) {
+      const col = Math.floor((px - layout.gridX) / layout.cellW);
+      const row = Math.floor((py - layout.gridY) / layout.cellH);
+      if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
+        return { row, col };
+      }
+      return { row: -1, col: -1 };
+    }
+
+    function handleBoardClick(px, py) {
+      if (!state.running || state.paused || state.ended) return;
+
+      // 1) 優先檢查是否點擊到畫面上的陽光
+      if (collectSunNear(px, py, 44)) {
+        return;
+      }
+
+      const { row, col } = screenToCell(px, py);
+      if (row === -1 || col === -1) {
+        // 點擊草坪外取消選取
+        if (state.selectedSeed || state.shovelSelected) {
+          state.selectedSeed = null;
+          state.shovelSelected = false;
+          updateHUD();
+        }
+        return;
+      }
+
+      // 2) 使用鏟子挖除植物
+      if (state.shovelSelected) {
+        const existing = state.grid[row][col];
+        if (existing) {
+          const refund = Math.floor(PLANT_DEFS[existing.type].cost * 0.5);
+          state.sun += refund;
+          state.grid[row][col] = null;
+          state.shovelSelected = false;
+          audio.playPlant();
+          const c = cellCenter(row, col);
+          spawnParticles(c.x, c.y, '#a16207', 10);
+          spawnFloatingText(c.x, c.y - 16, `+${refund}☀️ 回收`, '#fde047');
+          updateHUD();
+        } else {
+          showToast('此格沒有可鏟除的植物');
+        }
+        return;
+      }
+
+      // 3) 種植選中的植物
+      if (state.selectedSeed) {
+        if (state.grid[row][col]) {
+          showToast('⚠️ 這格已經種有植物了！');
+          return;
+        }
+        const def = PLANT_DEFS[state.selectedSeed];
+        if (state.sun < def.cost || state.cooldowns[def.key] > 0) return;
+
+        state.sun -= def.cost;
+        state.cooldowns[def.key] = def.cooldown;
+
+        const plant = {
+          type: def.key,
+          row,
+          col,
+          hp: def.hp,
+          maxHp: def.hp,
+          animPhase: Math.random() * Math.PI * 2,
+          actionTimer: def.key === 'sunflower' ? 4.5 : def.key === 'cherrybomb' ? 1.15 : 0.9,
+          glowTimer: 0,
+          recoil: 0
+        };
+
+        state.grid[row][col] = plant;
+        state.selectedSeed = null;
+        audio.playPlant();
+
+        const c = cellCenter(row, col);
+        spawnParticles(c.x, c.y + 16, '#65a30d', 12);
+        updateHUD();
+      }
+    }
+
+    function collectSunNear(px, py, radius = 40) {
+      let collectedAny = false;
+      for (const s of state.suns) {
+        if (s.collecting) continue;
+        if (Math.hypot(px - s.x, py - s.y) <= radius) {
+          s.collecting = true;
+          collectedAny = true;
+          audio.playSunCollect();
+        }
+      }
+      return collectedAny;
+    }
+
+    function spawnSkySun() {
+      const margin = layout.cellW * 0.6;
+      const x = layout.gridX + margin + Math.random() * (layout.gridW - margin * 2);
+      const targetY = layout.gridY + layout.cellH * (0.6 + Math.random() * (ROWS - 1.1));
+      state.suns.push({
+        x,
+        y: layout.gridY - 30,
+        vx: 0,
+        vy: 46,
+        targetY,
+        value: 25,
+        life: 11.0,
+        collecting: false,
+        pulse: Math.random() * Math.PI * 2
+      });
+    }
+
+    function spawnPlantSun(plant) {
+      const c = cellCenter(plant.row, plant.col);
+      const dir = Math.random() > 0.5 ? 1 : -1;
+      state.suns.push({
+        x: c.x,
+        y: c.y - 12,
+        vx: dir * (28 + Math.random() * 20),
+        vy: -135,
+        targetY: c.y + 18,
+        value: 25,
+        life: 11.0,
+        collecting: false,
+        pulse: 0
+      });
+    }
+
+    function triggerCherryBomb(plant) {
+      const c = cellCenter(plant.row, plant.col);
+      state.grid[plant.row][plant.col] = null;
+      state.screenShake = 14;
+      audio.playExplosion();
+
+      const blastRx = layout.cellW * 1.65;
+      const blastRy = layout.cellH * 1.65;
+
+      for (let i = state.zombies.length - 1; i >= 0; i--) {
+        const z = state.zombies[i];
+        const dx = (z.x - c.x) / blastRx;
+        const dy = (z.row - plant.row) / 1.55;
+        if (dx * dx + dy * dy <= 1.05) {
+          killZombie(z, true);
+        }
+      }
+
+      // 華麗火焰爆炸粒子與文字
+      const colors = ['#ef4444', '#f97316', '#facc15', '#ffffff'];
+      for (let i = 0; i < 42; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 40 + Math.random() * 190;
+        state.particles.push({
+          x: c.x,
+          y: c.y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          size: 4 + Math.random() * 6,
+          color: colors[i % colors.length],
+          life: 0.75 + Math.random() * 0.25
+        });
+      }
+      spawnFloatingText(c.x, c.y - 10, '💥 轟隆！POWIE!', '#facc15', 24);
+    }
+
+    function spawnZombieForStage() {
+      const cfg = STAGE_CONFIGS[state.stage];
+      if (state.spawnedCount >= cfg.totalZombies) return;
+
+      state.spawnedCount++;
+
+      // 檢查是否到達大波次旗幟點
+      if (cfg.flagAt.includes(state.spawnedCount)) {
+        const isFinal = state.spawnedCount === cfg.totalZombies;
+        state.bannerText = isFinal ? '🚩 最後一波殭屍來襲！' : '🚩 一大波殭屍正在接近！';
+        state.bannerColor = '#f43f5e';
+        state.bannerTimer = 2.8;
+        audio.playHugeWave();
+      }
+
+      // 依關卡權重選擇殭屍種類
+      const r = Math.random();
+      const w = cfg.weights;
+      let type = 'basic';
+      if (r < w.basic) {
+        type = 'basic';
+      } else if (r < w.basic + w.conehead) {
+        type = 'conehead';
+      } else if (r < w.basic + w.conehead + w.buckethead) {
+        type = 'buckethead';
+      } else {
+        type = 'football';
+      }
+
+      const def = ZOMBIE_DEFS[type];
+      const row = Math.floor(Math.random() * ROWS);
+
+      state.zombies.push({
+        type,
+        def,
+        row,
+        x: layout.gridX + layout.gridW + layout.cellW * (0.45 + Math.random() * 0.35),
+        bodyHp: def.bodyHp,
+        maxBodyHp: def.bodyHp,
+        armorHp: def.armorHp,
+        maxArmorHp: def.armorHp,
+        chillTimer: 0,
+        hitFlash: 0,
+        walkPhase: Math.random() * Math.PI * 2,
+        chompTimer: 0,
+        eating: false
+      });
+
+      updateHUD();
+    }
+
+    function damageZombie(z, dmg, isIce = false) {
+      z.hitFlash = 1.0;
+      if (isIce) {
+        z.chillTimer = 4.5;
+      }
+
+      if (z.armorHp > 0) {
+        audio.playHit(z.def.armorType === 'helmet' ? 'bucket' : z.def.armorType);
+        z.armorHp -= dmg;
+        if (z.armorHp <= 0) {
+          const overflow = -z.armorHp;
+          z.armorHp = 0;
+          z.bodyHp -= overflow;
+          const cy = layout.gridY + (z.row + 0.35) * layout.cellH;
+          spawnParticles(z.x, cy, '#cbd5e1', 10);
+        }
+      } else {
+        audio.playHit('none');
+        z.bodyHp -= dmg;
+      }
+
+      if (z.bodyHp <= 0) {
+        killZombie(z, false);
+      }
+    }
+
+    function killZombie(z, charred = false) {
+      const idx = state.zombies.indexOf(z);
+      if (idx === -1) return;
+      state.zombies.splice(idx, 1);
+      state.killedCount++;
+
+      const cy = layout.gridY + (z.row + 0.5) * layout.cellH;
+      spawnParticles(z.x, cy, charred ? '#1e293b' : '#4d7c0f', 14);
+      updateHUD();
+
+      const cfg = STAGE_CONFIGS[state.stage];
+      if (state.killedCount >= cfg.totalZombies && state.zombies.length === 0 && !state.ended) {
+        triggerEndGame(true);
+      }
+    }
+
+    // 過關繽紛彩帶噴發器
+    const RIBBON_COLORS = [
+      '#f43f5e', '#facc15', '#38bdf8', '#4ade80', '#a855f7', '#fb923c', '#f472b6', '#2dd4bf'
+    ];
+
+    function spawnConfettiBurst(originX, originY, count = 48) {
+      for (let i = 0; i < count; i++) {
+        const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.45;
+        const speed = 260 + Math.random() * 460;
+        const isLongRibbon = Math.random() < 0.65;
+        state.confettiRibbons.push({
+          x: originX + (Math.random() - 0.5) * 60,
+          y: originY,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          width: isLongRibbon ? (7 + Math.random() * 4) : (8 + Math.random() * 5),
+          height: isLongRibbon ? (20 + Math.random() * 14) : (8 + Math.random() * 5),
+          color: RIBBON_COLORS[Math.floor(Math.random() * RIBBON_COLORS.length)],
+          rotation: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 9,
+          flipPhase: Math.random() * Math.PI * 2,
+          flipSpeed: 6 + Math.random() * 8,
+          swayPhase: Math.random() * Math.PI * 2,
+          swaySpeed: 2.5 + Math.random() * 2.5,
+          life: 4.5 + Math.random() * 2.2
+        });
+      }
+    }
+
+    function launchVictoryConfetti() {
+      const w = layout.width;
+      const h = layout.height;
+      state.confettiSpawnTimer = 4.2;
+      spawnConfettiBurst(w * 0.22, h * 0.68, 55);
+      spawnConfettiBurst(w * 0.50, h * 0.62, 65);
+      spawnConfettiBurst(w * 0.78, h * 0.68, 55);
+    }
+
+    function triggerEndGame(victory) {
+      state.ended = true;
+      state.running = false;
+
+      if (victory) {
+        audio.playVictory();
+        audio.speakVictoryPraise();
+        launchVictoryConfetti();
+        ui.endEmoji.textContent = '🎉🏆🎉';
+        ui.endTitle.textContent = '城城你太厲害了！';
+        ui.endTitle.className = 'text-3xl sm:text-4xl font-black text-amber-300 tracking-tight drop-shadow';
+        ui.endSubtitle.textContent = `太棒了！城城成功守住了「${STAGE_CONFIGS[state.stage].name}」！`;
+        ui.nextStageBtn.classList.remove('hidden');
+      } else {
+        audio.playGameOver();
+        ui.endEmoji.textContent = '🧟';
+        ui.endTitle.textContent = '殭屍吃掉了你的腦子！';
+        ui.endTitle.className = 'text-2xl sm:text-3xl font-black text-rose-400 tracking-tight';
+        ui.endSubtitle.textContent = '別灰心，多在後方種幾株向日葵與堅果牆再試一次！';
+        ui.nextStageBtn.classList.add('hidden');
+      }
+
+      ui.endKills.textContent = `${state.killedCount}`;
+      ui.endSun.textContent = `${state.sun}☀️`;
+      ui.endModal.classList.remove('hidden');
+      ui.endModal.classList.add('flex');
+    }
+
+    function spawnParticles(x, y, color, count = 8) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 25 + Math.random() * 95;
+        state.particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 20,
+          size: 3 + Math.random() * 4,
+          color,
+          life: 0.45 + Math.random() * 0.3
+        });
+      }
+    }
+
+    function spawnFloatingText(x, y, text, color = '#fde047', size = 18) {
+      state.floatingTexts.push({
+        x,
+        y,
+        text,
+        color,
+        size,
+        life: 1.0
+      });
+    }
+
+    // =========================================================================
+    // 6. 遊戲物理與主邏輯更新
+    // =========================================================================
+    function updateSimulation(rawDt) {
+      const dt = rawDt * state.gameSpeed;
+
+      state.screenShake = Math.max(0, state.screenShake - rawDt * 28);
+      if (state.bannerTimer > 0) {
+        state.bannerTimer = Math.max(0, state.bannerTimer - rawDt);
+      }
+
+      // 持續更新過關全螢幕彩帶飄落物理（即使在結算畫面中依然保持流暢飄舞）
+      if (state.confettiSpawnTimer > 0) {
+        state.confettiSpawnTimer = Math.max(0, state.confettiSpawnTimer - rawDt);
+        if (Math.random() < rawDt * 9) {
+          state.confettiRibbons.push({
+            x: Math.random() * layout.width,
+            y: -20,
+            vx: (Math.random() - 0.5) * 90,
+            vy: 95 + Math.random() * 120,
+            width: 7 + Math.random() * 4,
+            height: 20 + Math.random() * 14,
+            color: RIBBON_COLORS[Math.floor(Math.random() * RIBBON_COLORS.length)],
+            rotation: Math.random() * Math.PI * 2,
+            rotSpeed: (Math.random() - 0.5) * 8,
+            flipPhase: Math.random() * Math.PI * 2,
+            flipSpeed: 6 + Math.random() * 7,
+            swayPhase: Math.random() * Math.PI * 2,
+            swaySpeed: 2.5 + Math.random() * 2.5,
+            life: 4.5 + Math.random() * 2.0
+          });
+        }
+      }
+
+      for (let i = state.confettiRibbons.length - 1; i >= 0; i--) {
+        const rb = state.confettiRibbons[i];
+        rb.swayPhase += rb.swaySpeed * rawDt;
+        rb.flipPhase += rb.flipSpeed * rawDt;
+        rb.rotation += rb.rotSpeed * rawDt;
+        rb.vx *= Math.pow(0.94, 60 * rawDt);
+        rb.vy = Math.min(240, rb.vy + 340 * rawDt);
+        rb.x += (rb.vx + Math.sin(rb.swayPhase) * 65) * rawDt;
+        rb.y += rb.vy * rawDt;
+        rb.life -= rawDt;
+        if (rb.life <= 0 || rb.y > layout.height + 40) {
+          state.confettiRibbons.splice(i, 1);
+        }
+      }
+
+      if (!state.running || state.paused || state.ended) return;
+
+      // 1) 更新種子卡冷卻
+      let needHudRefresh = false;
+      for (const key of PLANT_ORDER) {
+        if (state.cooldowns[key] > 0) {
+          state.cooldowns[key] = Math.max(0, state.cooldowns[key] - dt);
+          needHudRefresh = true;
+        }
+      }
+      if (needHudRefresh) updateHUD();
+
+      // 2) 天空自然掉落陽光
+      state.skySunTimer -= dt;
+      if (state.skySunTimer <= 0) {
+        state.skySunTimer = 7.2;
+        spawnSkySun();
+      }
+
+      // 3) 殭屍波次生成
+      const cfg = STAGE_CONFIGS[state.stage];
+      if (state.spawnedCount < cfg.totalZombies) {
+        state.nextSpawnTimer -= dt;
+        if (state.nextSpawnTimer <= 0) {
+          spawnZombieForStage();
+          // 隨著進度加快生成節奏
+          const progressFactor = 1 - (state.spawnedCount / cfg.totalZombies) * 0.32;
+          state.nextSpawnTimer = cfg.spawnInterval * progressFactor;
+        }
+      }
+
+      // 4) 更新所有植物行為
+      for (let r = 0; r < ROWS; r++) {
+        const laneHasZombie = state.zombies.some(
+          (z) => z.row === r && z.x <= layout.gridX + layout.gridW + layout.cellW * 0.35
+        );
+
+        for (let c = 0; c < COLS; c++) {
+          const p = state.grid[r][c];
+          if (!p) continue;
+
+          p.animPhase += dt * 4.2;
+          p.recoil = Math.max(0, p.recoil - dt * 5);
+          p.glowTimer = Math.max(0, p.glowTimer - dt);
+
+          if (p.type === 'sunflower') {
+            p.actionTimer -= dt;
+            if (p.actionTimer <= 0) {
+              p.actionTimer = 11.5;
+              p.glowTimer = 0.65;
+              spawnPlantSun(p);
+            }
+          } else if (p.type === 'peashooter' || p.type === 'snowpea') {
+            if (laneHasZombie) {
+              p.actionTimer -= dt;
+              if (p.actionTimer <= 0) {
+                p.actionTimer = 1.45;
+                p.recoil = 1.0;
+                const pos = cellCenter(r, c);
+                const isIce = p.type === 'snowpea';
+                audio.playShoot(isIce);
+                state.peas.push({
+                  row: r,
+                  x: pos.x + layout.cellW * 0.28,
+                  y: pos.y - layout.cellH * 0.14,
+                  vx: layout.cellW * 4.2,
+                  damage: 22,
+                  isIce
+                });
+              }
+            } else {
+              p.actionTimer = Math.min(p.actionTimer, 0.35);
+            }
+          } else if (p.type === 'cherrybomb') {
+            p.actionTimer -= dt;
+            if (p.actionTimer <= 0) {
+              triggerCherryBomb(p);
+            }
+          }
+        }
+      }
+
+      // 5) 更新豌豆子彈與碰撞
+      for (let i = state.peas.length - 1; i >= 0; i--) {
+        const pea = state.peas[i];
+        pea.x += pea.vx * dt;
+
+        // 找出同排最靠左且在子彈前方的殭屍
+        let target = null;
+        for (const z of state.zombies) {
+          if (z.row === pea.row && Math.abs(z.x - pea.x) < layout.cellW * 0.32) {
+            if (!target || z.x < target.x) {
+              target = z;
+            }
+          }
+        }
+
+        if (target) {
+          damageZombie(target, pea.damage, pea.isIce);
+          spawnParticles(pea.x, pea.y, pea.isIce ? '#38bdf8' : '#4ade80', 6);
+          state.peas.splice(i, 1);
+          continue;
+        }
+
+        if (pea.x > layout.width + 40) {
+          state.peas.splice(i, 1);
+        }
+      }
+
+      // 6) 更新除草機防線
+      for (const mower of state.lawnmowers) {
+        if (!mower.active) continue;
+        mower.wheelPhase += dt * 24;
+        mower.x += layout.cellW * 5.2 * dt;
+
+        for (let i = state.zombies.length - 1; i >= 0; i--) {
+          const z = state.zombies[i];
+          if (z.row === mower.row && Math.abs(z.x - mower.x) < layout.cellW * 0.55) {
+            killZombie(z, false);
+          }
+        }
+
+        if (mower.x > layout.width + 80) {
+          mower.active = false;
+          mower.used = true;
+        }
+      }
+
+      // 7) 更新殭屍移動與啃咬植物
+      const scaleFactor = layout.cellW / 82;
+      for (let i = state.zombies.length - 1; i >= 0; i--) {
+        const z = state.zombies[i];
+        z.hitFlash = Math.max(0, z.hitFlash - dt * 5);
+        z.chillTimer = Math.max(0, z.chillTimer - dt);
+
+        const slowMult = z.chillTimer > 0 ? 0.5 : 1.0;
+
+        // 檢查前方是否有可啃咬的植物
+        const col = Math.floor((z.x - layout.gridX) / layout.cellW);
+        const plantInCell = col >= 0 && col < COLS ? state.grid[z.row][col] : null;
+
+        if (plantInCell && plantInCell.type !== 'cherrybomb') {
+          z.eating = true;
+          z.chompTimer -= dt * slowMult;
+          if (z.chompTimer <= 0) {
+            z.chompTimer = 0.55;
+            audio.playChomp();
+          }
+          plantInCell.hp -= z.def.dps * slowMult * dt;
+          if (plantInCell.hp <= 0) {
+            state.grid[z.row][col] = null;
+            const c = cellCenter(z.row, col);
+            spawnParticles(c.x, c.y, '#65a30d', 10);
+          }
+        } else {
+          z.eating = false;
+          z.walkPhase += dt * (z.type === 'football' ? 8.5 : 5.2) * slowMult;
+          z.x -= z.def.speed * scaleFactor * slowMult * dt;
+        }
+
+        // 檢查是否突破最左側草坪防線
+        if (z.x <= layout.gridX - layout.cellW * 0.15) {
+          const mower = state.lawnmowers[z.row];
+          if (mower && !mower.used && !mower.active) {
+            mower.active = true;
+            audio.playLawnmower();
+            showToast(`🚜 第 ${z.row + 1} 排除草機出動！`);
+          } else if (!mower || mower.used) {
+            triggerEndGame(false);
+            return;
+          }
+        }
+      }
+
+      // 8) 更新陽光漂浮與飛向計數器動畫
+      for (let i = state.suns.length - 1; i >= 0; i--) {
+        const s = state.suns[i];
+        s.pulse += dt * 4.5;
+
+        if (s.collecting) {
+          const targetX = 56;
+          const targetY = 38;
+          const dx = targetX - s.x;
+          const dy = targetY - s.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 24) {
+            state.sun += s.value;
+            ui.sunCounterBox.classList.remove('sun-pop');
+            void ui.sunCounterBox.offsetWidth;
+            ui.sunCounterBox.classList.add('sun-pop');
+            updateHUD();
+            state.suns.splice(i, 1);
+            continue;
+          }
+          s.x += (dx / dist) * 780 * rawDt;
+          s.y += (dy / dist) * 780 * rawDt;
+        } else {
+          if (s.y < s.targetY) {
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+            if (s.vx !== 0) s.vy += 320 * dt; // 向日葵拋物線重力
+          }
+          s.life -= dt;
+          if (s.life <= 0) {
+            state.suns.splice(i, 1);
+          }
+        }
+      }
+
+      // 9) 更新粒子與浮動文字
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const pt = state.particles[i];
+        pt.x += pt.vx * rawDt;
+        pt.y += pt.vy * rawDt;
+        pt.vy += 220 * rawDt;
+        pt.life -= rawDt * 1.4;
+        if (pt.life <= 0) state.particles.splice(i, 1);
+      }
+
+      for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatingTexts[i];
+        ft.y -= 36 * rawDt;
+        ft.life -= rawDt * 1.1;
+        if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+      }
+    }
+
+    // =========================================================================
+    // 7. 精緻花園草坪、植物與殭屍向量渲染引擎
+    // =========================================================================
+    function drawLawnBackground() {
+      const w = layout.width;
+      const h = layout.height;
+
+      // 陽光天空與遠景樹籬
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+      bgGrad.addColorStop(0, '#38bdf8');
+      bgGrad.addColorStop(0.22, '#bae6fd');
+      bgGrad.addColorStop(0.24, '#15803d');
+      bgGrad.addColorStop(1, '#14532d');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // 左側小屋屋簷與石板走廊
+      const houseW = layout.gridX;
+      ctx.fillStyle = '#d6d3d1';
+      ctx.fillRect(0, layout.gridY - 12, houseW, layout.gridH + 24);
+      ctx.fillStyle = '#991b1b';
+      ctx.fillRect(0, layout.gridY - 22, houseW * 0.65, layout.gridH + 44);
+
+      // 右側馬路與人行道緣石
+      const streetX = layout.gridX + layout.gridW;
+      ctx.fillStyle = '#a8a29e';
+      ctx.fillRect(streetX, layout.gridY - 10, 14, layout.gridH + 20);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(streetX + 14, layout.gridY - 10, w - streetX, layout.gridH + 20);
+
+      // 5x9 雙色棋盤草坪
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const x = layout.gridX + c * layout.cellW;
+          const y = layout.gridY + r * layout.cellH;
+          const isEven = (r + c) % 2 === 0;
+          ctx.fillStyle = isEven ? '#4ade80' : '#22c55e';
+          ctx.fillRect(x, y, layout.cellW + 0.5, layout.cellH + 0.5);
+
+          // 柔和草葉紋理
+          ctx.fillStyle = isEven ? 'rgba(22, 163, 74, 0.25)' : 'rgba(21, 128, 61, 0.25)';
+          ctx.fillRect(x + 4, y + layout.cellH - 8, layout.cellW - 8, 5);
+        }
+      }
+
+      // 選中植物或鏟子時的草坪格高亮預覽
+      if (state.hoverRow !== -1 && state.hoverCol !== -1) {
+        const hx = layout.gridX + state.hoverCol * layout.cellW;
+        const hy = layout.gridY + state.hoverRow * layout.cellH;
+        if (state.selectedSeed && !state.grid[state.hoverRow][state.hoverCol]) {
+          ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+          ctx.fillRect(hx, hy, layout.cellW, layout.cellH);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(hx + 2, hy + 2, layout.cellW - 4, layout.cellH - 4);
+        } else if (state.shovelSelected && state.grid[state.hoverRow][state.hoverCol]) {
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.35)';
+          ctx.fillRect(hx, hy, layout.cellW, layout.cellH);
+        }
+      }
+    }
+
+    function drawLawnmowers() {
+      const s = Math.min(layout.cellW, layout.cellH) / 86;
+      for (const m of state.lawnmowers) {
+        if (m.used) continue;
+        const cy = layout.gridY + (m.row + 0.55) * layout.cellH;
+        ctx.save();
+        ctx.translate(m.x, cy);
+        ctx.scale(s, s);
+
+        // 推桿
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-14, -4);
+        ctx.lineTo(-28, -28);
+        ctx.stroke();
+
+        // 紅色車身
+        ctx.fillStyle = '#dc2626';
+        ctx.strokeStyle = '#450a0a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-20, -14, 42, 22, 7);
+        ctx.fill();
+        ctx.stroke();
+
+        // 引擎頂蓋
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-8, -20, 18, 7);
+
+        // 雙輪
+        [-12, 14].forEach((wx) => {
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(wx, 10, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#94a3b8';
+          ctx.beginPath();
+          ctx.arc(wx, 10, 4, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        ctx.restore();
+      }
+    }
+
+    function drawPlantEntity(p) {
+      const c = cellCenter(p.row, p.col);
+      const s = Math.min(layout.cellW, layout.cellH) / 86;
+      const sway = Math.sin(p.animPhase) * 0.06;
+
+      ctx.save();
+      ctx.translate(c.x, c.y + 8 * s);
+
+      // 腳下綠葉底座
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.ellipse(0, 18 * s, 24 * s, 8 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (p.type === 'sunflower') {
+        ctx.rotate(sway);
+        // 綠色花莖
+        ctx.strokeStyle = '#16a34a';
+        ctx.lineWidth = 7 * s;
+        ctx.beginPath();
+        ctx.moveTo(0, 16 * s);
+        ctx.lineTo(0, -12 * s);
+        ctx.stroke();
+
+        // 生產陽光時的暖金發光
+        if (p.glowTimer > 0) {
+          ctx.shadowColor = '#fde047';
+          ctx.shadowBlur = 22;
+        }
+
+        // 12 片金黃花瓣
+        ctx.fillStyle = p.glowTimer > 0 ? '#fef08a' : '#facc15';
+        for (let i = 0; i < 12; i++) {
+          const ang = (Math.PI * 2 * i) / 12 + p.animPhase * 0.15;
+          ctx.beginPath();
+          ctx.ellipse(
+            Math.cos(ang) * 19 * s,
+            -14 * s + Math.sin(ang) * 19 * s,
+            7 * s,
+            4.5 * s,
+            ang,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+
+        // 棕色花盤與笑臉
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath();
+        ctx.arc(0, -14 * s, 14 * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath();
+        ctx.arc(-5 * s, -16 * s, 2.3 * s, 0, Math.PI * 2);
+        ctx.arc(5 * s, -16 * s, 2.3 * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#fef3c7';
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.arc(0, -12 * s, 5.5 * s, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      } else if (p.type === 'peashooter' || p.type === 'snowpea') {
+        const isIce = p.type === 'snowpea';
+        const mainColor = isIce ? '#38bdf8' : '#4ade80';
+        const darkColor = isIce ? '#0284c7' : '#16a34a';
+        const recoilX = -p.recoil * 6 * s;
+
+        ctx.rotate(sway * 0.7);
+        ctx.strokeStyle = '#16a34a';
+        ctx.lineWidth = 7 * s;
+        ctx.beginPath();
+        ctx.moveTo(0, 16 * s);
+        ctx.lineTo(recoilX, -12 * s);
+        ctx.stroke();
+
+        // 寒冰射手後方冰晶
+        if (isIce) {
+          ctx.fillStyle = '#bae6fd';
+          ctx.beginPath();
+          ctx.moveTo(recoilX - 18 * s, -22 * s);
+          ctx.lineTo(recoilX - 28 * s, -16 * s);
+          ctx.lineTo(recoilX - 16 * s, -10 * s);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // 圓頭與發射砲管
+        ctx.fillStyle = mainColor;
+        ctx.strokeStyle = darkColor;
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.arc(recoilX, -15 * s, 16 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.roundRect(recoilX + 8 * s, -22 * s, 18 * s, 14 * s, 6 * s);
+        ctx.fill();
+        ctx.stroke();
+
+        // 砲口黑洞
+        ctx.fillStyle = '#052e16';
+        ctx.beginPath();
+        ctx.ellipse(recoilX + 24 * s, -15 * s, 3 * s, 5.5 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 眼睛
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(recoilX + 4 * s, -20 * s, 3 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(recoilX + 5 * s, -21 * s, 1.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'wallnut') {
+        const hpRatio = p.hp / p.maxHp;
+        ctx.rotate(sway * 0.4);
+
+        ctx.fillStyle = '#d97706';
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 2.5 * s;
+        ctx.beginPath();
+        ctx.ellipse(0, -6 * s, 21 * s, 26 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 堅定大眼睛
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(-6 * s, -12 * s, 5 * s, 0, Math.PI * 2);
+        ctx.arc(7 * s, -12 * s, 5 * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(-5 * s, -12 * s, 2.4 * s, 0, Math.PI * 2);
+        ctx.arc(8 * s, -12 * s, 2.4 * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 依剩餘血量繪製裂痕
+        ctx.strokeStyle = '#451a03';
+        ctx.lineWidth = 2 * s;
+        if (hpRatio < 0.68) {
+          ctx.beginPath();
+          ctx.moveTo(-12 * s, 2 * s);
+          ctx.lineTo(-4 * s, 8 * s);
+          ctx.lineTo(-9 * s, 14 * s);
+          ctx.stroke();
+        }
+        if (hpRatio < 0.35) {
+          ctx.beginPath();
+          ctx.moveTo(10 * s, -24 * s);
+          ctx.lineTo(4 * s, -18 * s);
+          ctx.lineTo(12 * s, -4 * s);
+          ctx.stroke();
+        }
+      } else if (p.type === 'cherrybomb') {
+        // 臨爆前膨脹震動
+        const swell = 1 + (1.15 - p.actionTimer) * 0.35;
+        ctx.scale(swell, swell);
+
+        // 雙櫻桃枝梗
+        ctx.strokeStyle = '#15803d';
+        ctx.lineWidth = 3.5 * s;
+        ctx.beginPath();
+        ctx.moveTo(-12 * s, -4 * s);
+        ctx.quadraticCurveTo(-2 * s, -28 * s, 4 * s, -30 * s);
+        ctx.moveTo(12 * s, -2 * s);
+        ctx.quadraticCurveTo(8 * s, -24 * s, 4 * s, -30 * s);
+        ctx.stroke();
+
+        // 兩顆憤怒紅櫻桃
+        [
+          { x: -12 * s, y: 0 },
+          { x: 12 * s, y: 2 * s }
+        ].forEach((ch) => {
+          ctx.fillStyle = '#e11d48';
+          ctx.strokeStyle = '#881337';
+          ctx.lineWidth = 2 * s;
+          ctx.beginPath();
+          ctx.arc(ch.x, ch.y, 13 * s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // 怒眉與白眼
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(ch.x - 4 * s, ch.y - 2 * s, 2.6 * s, 0, Math.PI * 2);
+          ctx.arc(ch.x + 4 * s, ch.y - 2 * s, 2.6 * s, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+
+      ctx.restore();
+    }
+
+    function drawZombieEntity(z) {
+      const cy = layout.gridY + (z.row + 0.52) * layout.cellH;
+      const s = Math.min(layout.cellW, layout.cellH) / 86;
+      const sway = Math.sin(z.walkPhase) * 0.08;
+      const isChilled = z.chillTimer > 0;
+
+      ctx.save();
+      ctx.translate(z.x, cy + 10 * s);
+
+      // 腳底陰影
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(0, 18 * s, 20 * s, 7 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(sway);
+
+      const skinColor = z.hitFlash > 0.2 ? '#fef08a' : isChilled ? '#7dd3fc' : '#84cc16';
+      const coatColor = z.type === 'football'
+        ? '#dc2626'
+        : isChilled
+        ? '#1d4ed8'
+        : '#57534e';
+
+      // 雙腿
+      const legOffset = Math.sin(z.walkPhase) * 5 * s;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-9 * s + legOffset, -4 * s, 7 * s, 22 * s);
+      ctx.fillRect(2 * s - legOffset, -4 * s, 7 * s, 22 * s);
+
+      // 西裝 / 橄欖球護肩軀幹
+      ctx.fillStyle = coatColor;
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.roundRect(-14 * s, -32 * s, 28 * s, 30 * s, 7 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      // 經典紅領帶
+      if (z.type !== 'football') {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(-6 * s, -28 * s);
+        ctx.lineTo(-2 * s, -28 * s);
+        ctx.lineTo(-4 * s, -12 * s);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 向前伸出的雙臂 (啃咬時上下擺動)
+      const armSwing = z.eating ? Math.sin(performance.now() * 0.02) * 5 * s : 0;
+      ctx.fillStyle = skinColor;
+      ctx.beginPath();
+      ctx.roundRect(-26 * s, -28 * s + armSwing, 18 * s, 7 * s, 3.5 * s);
+      ctx.fill();
+
+      // 殭屍頭部
+      ctx.fillStyle = skinColor;
+      ctx.strokeStyle = '#365314';
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.arc(-2 * s, -44 * s, 15 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 呆萌大眼珠
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-8 * s, -46 * s, 4.5 * s, 0, Math.PI * 2);
+      ctx.arc(1 * s, -46 * s, 3.8 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.arc(-9 * s, -46 * s, 2 * s, 0, Math.PI * 2);
+      ctx.arc(0 * s, -46 * s, 1.8 * s, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 護甲頭飾：橘色路障 / 金屬鐵桶 / 橄欖球頭盔
+      if (z.armorHp > 0) {
+        if (z.type === 'conehead') {
+          ctx.fillStyle = '#f97316';
+          ctx.strokeStyle = '#9a3412';
+          ctx.lineWidth = 2 * s;
+          ctx.beginPath();
+          ctx.moveTo(-14 * s, -54 * s);
+          ctx.lineTo(10 * s, -54 * s);
+          ctx.lineTo(-2 * s, -78 * s);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (z.type === 'buckethead') {
+          ctx.fillStyle = '#94a3b8';
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 2 * s;
+          ctx.beginPath();
+          ctx.roundRect(-14 * s, -72 * s, 24 * s, 20 * s, 3 * s);
+          ctx.fill();
+          ctx.stroke();
+        } else if (z.type === 'football') {
+          ctx.fillStyle = '#b91c1c';
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2 * s;
+          ctx.beginPath();
+          ctx.arc(-2 * s, -45 * s, 17 * s, Math.PI * 0.85, Math.PI * 2.15);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function drawPeasAndEffects() {
+      const s = Math.min(layout.cellW, layout.cellH) / 86;
+
+      // 豌豆子彈
+      for (const pea of state.peas) {
+        ctx.save();
+        ctx.fillStyle = pea.isIce ? '#38bdf8' : '#4ade80';
+        ctx.strokeStyle = pea.isIce ? '#e0f2fe' : '#15803d';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pea.x, pea.y, 8 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 粒子特效
+      for (const pt of state.particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, pt.life);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 可收集的金黃陽光
+      for (const sun of state.suns) {
+        const scale = 1 + Math.sin(sun.pulse) * 0.08;
+        ctx.save();
+        ctx.translate(sun.x, sun.y);
+        ctx.scale(scale * s, scale * s);
+
+        const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, 34);
+        glow.addColorStop(0, 'rgba(253, 224, 71, 0.95)');
+        glow.addColorStop(0.6, 'rgba(250, 204, 21, 0.45)');
+        glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#92400e';
+        ctx.font = '900 12px "Inter"';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('25', 0, 1);
+        ctx.restore();
+      }
+
+      // 浮動文字
+      for (const ft of state.floatingTexts) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ft.life);
+        ctx.font = `900 ${ft.size}px "Inter", "Noto Sans TC", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#090d16';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+
+      // 大波次提醒橫幅
+      if (state.bannerTimer > 0) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, state.bannerTimer * 1.4);
+        const bw = Math.min(layout.width * 0.85, 420);
+        const bx = (layout.width - bw) / 2;
+        const by = layout.height * 0.44;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+        ctx.strokeStyle = state.bannerColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, 56, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = state.bannerColor;
+        ctx.font = '900 22px "Inter", "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(state.bannerText, layout.width / 2, by + 28);
+        ctx.restore();
+      }
+
+      // 暫停遮罩
+      if (state.paused && state.running && !state.ended) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
+        ctx.fillRect(0, 0, layout.width, layout.height);
+        ctx.fillStyle = '#fef08a';
+        ctx.font = '900 30px "Inter", "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⏸️ 遊戲暫停中 · 點擊右上角繼續', layout.width / 2, layout.height / 2);
+        ctx.restore();
+      }
+    }
+
+    function renderFrame() {
+      ctx.save();
+      if (state.screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * state.screenShake,
+          (Math.random() - 0.5) * state.screenShake
+        );
+      }
+
+      drawLawnBackground();
+      drawLawnmowers();
+
+      // 逐排繪製植物與殭屍，維持自然前後遮擋層次
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const p = state.grid[r][c];
+          if (p) drawPlantEntity(p);
+        }
+
+        const rowZombies = state.zombies
+          .filter((z) => z.row === r)
+          .sort((a, b) => a.x - b.x);
+        for (const z of rowZombies) {
+          drawZombieEntity(z);
+        }
+      }
+
+      drawPeasAndEffects();
+      ctx.restore();
+
+      renderConfettiOverlay();
+    }
+
+    function renderConfettiOverlay() {
+      confettiCtx.clearRect(0, 0, layout.width, layout.height);
+      if (state.confettiRibbons.length === 0) return;
+
+      for (const rb of state.confettiRibbons) {
+        confettiCtx.save();
+        confettiCtx.globalAlpha = Math.min(1, rb.life * 1.4);
+        confettiCtx.translate(rb.x, rb.y);
+        confettiCtx.rotate(rb.rotation);
+        // 模擬紙彩帶在空中翻轉的立體透視縮放
+        const flipScale = Math.max(0.18, Math.abs(Math.cos(rb.flipPhase)));
+        confettiCtx.scale(1, flipScale);
+        confettiCtx.fillStyle = rb.color;
+        confettiCtx.beginPath();
+        confettiCtx.roundRect(-rb.width / 2, -rb.height / 2, rb.width, rb.height, 2);
+        confettiCtx.fill();
+        confettiCtx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 8. 主循環與滑鼠 / 觸控 / 鍵盤事件
+    // =========================================================================
+    let prevTime = performance.now();
+
+    function mainLoop(now) {
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
+      prevTime = now;
+      updateSimulation(rawDt);
+      renderFrame();
+      requestAnimationFrame(mainLoop);
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      state.pointerX = e.clientX;
+      state.pointerY = e.clientY;
+      const cell = screenToCell(e.clientX, e.clientY);
+      state.hoverRow = cell.row;
+      state.hoverCol = cell.col;
+
+      // 滑鼠經過陽光時自動吸附收集，手感極度流暢
+      if (state.running && !state.paused && !state.ended) {
+        collectSunNear(e.clientX, e.clientY, 34);
+      }
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      audio.unlock();
+      if (e.button === 2) {
+        state.selectedSeed = null;
+        state.shovelSelected = false;
+        updateHUD();
+        return;
+      }
+      handleBoardClick(e.clientX, e.clientY);
+    });
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) {
+        audio.unlock();
+        const t = e.touches[0];
+        state.pointerX = t.clientX;
+        state.pointerY = t.clientY;
+        const cell = screenToCell(t.clientX, t.clientY);
+        state.hoverRow = cell.row;
+        state.hoverCol = cell.col;
+        handleBoardClick(t.clientX, t.clientY);
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0 && state.running && !state.paused && !state.ended) {
+        const t = e.touches[0];
+        collectSunNear(t.clientX, t.clientY, 44);
+      }
+    }, { passive: true });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        state.selectedSeed = null;
+        state.shovelSelected = false;
+        updateHUD();
+      } else if (e.code === 'KeyX') {
+        toggleShovel();
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        if (state.running && !state.ended) {
+          state.paused = !state.paused;
+          ui.pauseBtn.textContent = state.paused ? '▶️' : '⏸️';
+        }
+      }
+    });
+
+    // 綁定 UI 控制項
+    document.querySelectorAll('.stage-start-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        const stg = Number(btn.getAttribute('data-stage')) || 1;
+        startStage(stg);
+      });
+    });
+
+    ui.shovelBtn.addEventListener('click', () => {
+      audio.unlock();
+      toggleShovel();
+    });
+
+    ui.speedBtn.addEventListener('click', () => {
+      audio.unlock();
+      state.gameSpeed = state.gameSpeed === 1 ? 2 : 1;
+      ui.speedBtn.textContent = state.gameSpeed === 2 ? '⏩ 2x' : '⏩ 1x';
+      showToast(state.gameSpeed === 2 ? '⚡ 已開啟 2 倍速快進！' : '▶️ 已恢復 1 倍標準速度');
+    });
+
+    ui.bgmBtn.addEventListener('click', () => {
+      audio.unlock();
+      audio.bgmOn = !audio.bgmOn;
+      ui.bgmBtn.textContent = audio.bgmOn ? '🎵 音樂' : '🔇 靜音';
+    });
+
+    ui.sfxBtn.addEventListener('click', () => {
+      audio.unlock();
+      audio.sfxOn = !audio.sfxOn;
+      ui.sfxBtn.textContent = audio.sfxOn ? '🔊 音效' : '🔕 無聲';
+    });
+
+    ui.pauseBtn.addEventListener('click', () => {
+      if (!state.running || state.ended) return;
+      state.paused = !state.paused;
+      ui.pauseBtn.textContent = state.paused ? '▶️' : '⏸️';
+    });
+
+    ui.nextStageBtn.addEventListener('click', () => {
+      audio.unlock();
+      const next = state.stage < 3 ? state.stage + 1 : 1;
+      startStage(next);
+    });
+
+    ui.retryStageBtn.addEventListener('click', () => {
+      audio.unlock();
+      startStage(state.stage);
+    });
+
+    window.onload = function () {
+      updateHUD();
+      prevTime = performance.now();
+      requestAnimationFrame(mainLoop);
+    };
+  </script>
+</body>
+</html>
